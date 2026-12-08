@@ -7,7 +7,7 @@ import type {
   TranslationSettings,
 } from "../shared/types";
 import { TranslationPopup } from "./popup";
-import { captureSelection, isCompletedKeyboardSelection, type SelectionSnapshot } from "./selection";
+import { captureSelection, isCompletedKeyboardSelection, selectionBeforePress, type SelectionBeforePress, type SelectionSnapshot } from "./selection";
 
 interface ActiveTranslation {
   id: string;
@@ -21,6 +21,7 @@ interface ActiveTranslation {
 let settings = DEFAULT_SETTINGS;
 let selectionTimer: number | undefined;
 let active: ActiveTranslation | undefined;
+let selectionAtPress: SelectionBeforePress | undefined;
 
 function directionFor(text: string): { source: Language; target: TargetLanguage } {
   switch (settings.defaultDirection) {
@@ -108,6 +109,8 @@ function canTranslate(): boolean {
 
 function scheduleTranslation(event: MouseEvent | KeyboardEvent): void {
   if (active?.popup.containsEvent(event)) return;
+  const previous = event instanceof MouseEvent ? selectionAtPress : undefined;
+  if (event instanceof MouseEvent) selectionAtPress = undefined;
   if (!canTranslate()) {
     closeActive();
     return;
@@ -115,7 +118,7 @@ function scheduleTranslation(event: MouseEvent | KeyboardEvent): void {
   const releasedRequiredModifier = event instanceof KeyboardEvent && event.key === settings.modifierKey;
   if (settings.requireModifier && !releasedRequiredModifier && !event.getModifierState(settings.modifierKey)) return;
   if (event instanceof KeyboardEvent && !isCompletedKeyboardSelection(event)) return;
-  const snapshot = captureSelection(event.target);
+  const snapshot = captureSelection(event.target, previous);
   if (!snapshot) return;
   const { source, target } = directionFor(snapshot.text);
   const resolvedSource = source === "auto" ? detectLanguage(snapshot.text) : source;
@@ -129,7 +132,19 @@ function scheduleTranslation(event: MouseEvent | KeyboardEvent): void {
 
 document.addEventListener("mouseup", scheduleTranslation, true);
 document.addEventListener("keyup", scheduleTranslation, true);
-document.addEventListener("pointerdown", clearSelectionTimer, true);
+window.addEventListener("pointerdown", (event) => {
+  if (active?.popup.containsEvent(event)) return;
+  // A control can retain the page's selection. Do not treat it as newly selected on mouseup.
+  selectionAtPress = selectionBeforePress(event.target);
+  closeActive();
+}, true);
+window.addEventListener("click", (event) => {
+  if (event.isTrusted && event.detail === 0 && !active?.popup.containsEvent(event)) closeActive();
+}, true);
+window.addEventListener("blur", () => {
+  selectionAtPress = undefined;
+  closeActive();
+});
 
 browser.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || !changes.settings) return;

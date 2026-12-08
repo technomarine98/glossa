@@ -77,7 +77,6 @@ export class TranslationPopup {
     this.popup.addEventListener("mousedown", (event) => {
       if ((event.target as Element).closest("button")) event.preventDefault();
     });
-    document.addEventListener("pointerdown", this.onOutsidePointerDown, true);
     document.addEventListener("keydown", this.onKeyDown, true);
     document.addEventListener("scroll", this.reposition, true);
     window.addEventListener("resize", this.reposition);
@@ -156,7 +155,6 @@ export class TranslationPopup {
     if (this.destroyed) return;
     this.destroyed = true;
     this.clearRetryTimer();
-    document.removeEventListener("pointerdown", this.onOutsidePointerDown, true);
     document.removeEventListener("keydown", this.onKeyDown, true);
     document.removeEventListener("scroll", this.reposition, true);
     window.removeEventListener("resize", this.reposition);
@@ -173,10 +171,6 @@ export class TranslationPopup {
     button.className = className;
     return button;
   }
-
-  private readonly onOutsidePointerDown = (event: PointerEvent): void => {
-    if (!event.composedPath().includes(this.host)) this.callbacks.onClose();
-  };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === "Escape") this.callbacks.onClose();

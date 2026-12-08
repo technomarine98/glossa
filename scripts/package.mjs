@@ -11,8 +11,15 @@ if (pkg.version !== manifest.version) throw new Error("Package and extension ver
 await import("./build.mjs");
 const directory = resolve(root, "releases");
 await mkdir(directory, { recursive: true });
-const archive = resolve(directory, `selection-translator-${pkg.version}.zip`);
-// Create a fresh archive on stdout so old files cannot remain from an earlier build.
-const contents = execFileSync("zip", ["-q", "-r", "-", "."], { cwd: resolve(root, "dist"), maxBuffer: 16 * 1024 * 1024 });
-await writeFile(archive, contents);
-console.log(`Created ${archive} (unsigned; load temporarily or submit to Mozilla for signing).`);
+const name = `selection-translator-${pkg.version}`;
+function archive(cwd, entries) {
+  return execFileSync("zip", ["-q", "-X", "-r", "-", ...entries, "-x", "*.DS_Store"], { cwd, maxBuffer: 16 * 1024 * 1024 });
+}
+
+const extensionPath = resolve(directory, `${name}.zip`);
+const sourcePath = resolve(directory, `${name}-source.zip`);
+await writeFile(extensionPath, archive(resolve(root, "dist"), ["."]));
+await writeFile(sourcePath, archive(root, [
+  "src", "public", "scripts", "tests", "package.json", "package-lock.json", "tsconfig.json", "README.md", "CHANGELOG.md", "LICENSE",
+]));
+console.log(`Created ${extensionPath} (unsigned) and ${sourcePath} (source for Mozilla review).`);

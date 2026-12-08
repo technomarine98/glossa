@@ -1,24 +1,8 @@
-import { GoogleProvider } from "../providers/google";
-import { LibreTranslateProvider } from "../providers/libretranslate";
-import { LingvaProvider } from "../providers/lingva";
-import { MyMemoryProvider } from "../providers/mymemory";
-import { FallbackError, ProviderError, ProviderUnavailableError, RateLimitError, type TranslationProvider, type TranslationResult } from "../providers/types";
+import { providerName, translateText } from "../providers";
+import { FallbackError, ProviderError, ProviderUnavailableError, RateLimitError, type TranslationResult } from "../providers/types";
 import { detectLanguage } from "../shared/settings";
 import type { Language, TargetLanguage, TranslationSettings } from "../shared/types";
 import { TranslationCache } from "./cache";
-
-function createProvider(settings: TranslationSettings): TranslationProvider {
-  switch (settings.provider) {
-    case "google":
-      return new GoogleProvider(settings.googleApiKey);
-    case "libretranslate":
-      return new LibreTranslateProvider(settings.libreTranslateUrl, settings.libreTranslateApiKey);
-    case "mymemory":
-      return new MyMemoryProvider(settings.myMemoryEmail);
-    case "lingva":
-      return new LingvaProvider(settings.lingvaUrl);
-  }
-}
 
 interface ProviderState {
   tail: Promise<void>;
@@ -37,19 +21,11 @@ export interface SavedCooldown {
 
 function providerKey(settings: TranslationSettings): string {
   switch (settings.provider) {
+    case "azure": return JSON.stringify([settings.provider, settings.azureApiKey, settings.azureRegion]);
     case "google": return JSON.stringify([settings.provider, settings.googleApiKey]);
     case "libretranslate": return JSON.stringify([settings.provider, settings.libreTranslateUrl, settings.libreTranslateApiKey]);
     case "mymemory": return JSON.stringify([settings.provider, settings.myMemoryEmail]);
     case "lingva": return JSON.stringify([settings.provider, settings.lingvaUrl]);
-  }
-}
-
-function providerName(settings: TranslationSettings): string {
-  switch (settings.provider) {
-    case "mymemory": return "MyMemory";
-    case "google": return "Google Cloud";
-    case "libretranslate": return "LibreTranslate";
-    case "lingva": return "Lingva";
   }
 }
 
@@ -232,21 +208,4 @@ export class TranslationService {
     providerState.tail = task.then(() => undefined, () => undefined);
     return abortable(task, signal);
   }
-}
-
-export async function translateText(
-  text: string,
-  source: Language,
-  target: TargetLanguage,
-  settings: TranslationSettings,
-  signal: AbortSignal,
-): Promise<TranslationResult> {
-  const resolvedSource = source === "auto" ? detectLanguage(text) : source;
-  const result = await createProvider(settings).translate(text, source, target, signal);
-  return {
-    ...result,
-    detectedLanguage: result.detectedLanguage === "en" || result.detectedLanguage === "ru"
-      ? result.detectedLanguage
-      : resolvedSource,
-  };
 }

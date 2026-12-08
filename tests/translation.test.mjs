@@ -19,7 +19,7 @@ const bundle = await build({
 const output = Array.isArray(bundle) ? bundle[0] : bundle;
 const code = output.output.find((item) => item.type === "chunk").code;
 const {
-  TranslationService, DEFAULT_SETTINGS: APP_DEFAULT_SETTINGS, MyMemoryProvider, GoogleProvider,
+  TranslationService, DEFAULT_SETTINGS: APP_DEFAULT_SETTINGS, AzureProvider, MyMemoryProvider, GoogleProvider,
   LibreTranslateProvider, LingvaProvider, RateLimitError, ProviderError, ProviderUnavailableError, FallbackError, rateLimitError,
 } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 
@@ -34,6 +34,7 @@ const translate = (service, text, options = {}) => service.translate(
 );
 
 const providers = [
+  ["Azure Translator", () => new AzureProvider("test-key", "")],
   ["MyMemory", () => new MyMemoryProvider()],
   ["Google Cloud", () => new GoogleProvider("test-key")],
   ["LibreTranslate", () => new LibreTranslateProvider("https://example.test", "")],
@@ -265,6 +266,43 @@ const withBackups = {
   fallbackLibreTranslateUrls: ["https://libre.example.test"],
 };
 
+test("Azure Translator: regional key stays in headers and translations report Azure", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => json([{ translations: [{ text: "Привет" }] }]));
+  const settings = { ...withBackups, provider: "azure", azureApiKey: "test-key", azureRegion: "eastus" };
+  const { result } = await translate(new TranslationService(0), "Hello", { settings });
+  assert.deepEqual(result, { text: "Привет", detectedLanguage: "en", provider: "Azure Translator", fallback: false });
+  assert.equal(fetch.mock.callCount(), 1);
+  const [url, request] = fetch.mock.calls[0].arguments;
+  assert.equal(url.href, "https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=ru&from=en");
+  assert.equal(request.method, "POST");
+  assert.equal(request.headers["Ocp-Apim-Subscription-Key"], "test-key");
+  assert.equal(request.headers["Ocp-Apim-Subscription-Region"], "eastus");
+  assert.deepEqual(JSON.parse(request.body), [{ Text: "Hello" }]);
+  assert.equal(request.redirect, "error");
+});
+
+test("Azure Translator: Global credentials need no region header", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => json([{ translations: [{ text: "Hello" }] }]));
+  const result = await new AzureProvider("test-key", "").translate("Привет", "ru", "en", signal());
+  assert.deepEqual(result, { text: "Hello", detectedLanguage: "ru" });
+  assert.equal(fetch.mock.calls[0].arguments[1].headers["Ocp-Apim-Subscription-Region"], undefined);
+});
+
+test("Azure Translator: missing or rejected credentials do not send text to backups", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 401 }));
+  const service = new TranslationService(0);
+  const settings = { ...withBackups, provider: "azure" };
+  await assert.rejects(translate(service, "Hello", { settings }), /Add an Azure Translator API key/);
+  assert.equal(fetch.mock.callCount(), 0);
+  await assert.rejects(translate(service, "Hello", { settings: { ...settings, azureApiKey: "test-key" } }), /Check the API key and resource region/);
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("Azure Translator: a spent free quota is not reported as invalid credentials", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => json({ error: { code: 403001 } }, { status: 403 }));
+  await assert.rejects(new AzureProvider("test-key", "").translate("Hello", "en", "ru", signal()), /free quota is exhausted/);
+});
+
 test("Lingva encodes selected text as one path segment and uses its public API", async (t) => {
   let requested;
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -451,7 +489,6 @@ test("backup endpoint failures do not overwrite cached results from other endpoi
 test("package, lockfile, and browser manifest versions match", async () => {
   const [pkg, lock, manifest] = await Promise.all(["package.json", "package-lock.json", "public/manifest.json"]
     .map(async (path) => JSON.parse(await readFile(new URL(`../${path}`, import.meta.url), "utf8"))));
-  assert.equal(pkg.version, "1.1.0");
   assert.equal(manifest.version, pkg.version);
   assert.equal(lock.version, pkg.version);
   assert.equal(lock.packages[""].version, pkg.version);

@@ -18,19 +18,20 @@
       label { font-weight: 500; }
       .check label { font-weight: 400; }
       input, select, textarea, button { font: inherit; }
-      input[type="number"], input[type="url"], input[type="password"], input[type="email"], select, textarea { width: 100%; padding: 8px 10px; color: inherit; background: #fff; border: 1px solid #bdc1c6; border-radius: 6px; box-sizing: border-box; }
+      input[type="number"], input[type="text"], input[type="url"], input[type="password"], input[type="email"], select, textarea { width: 100%; padding: 8px 10px; color: inherit; background: #fff; border: 1px solid #bdc1c6; border-radius: 6px; box-sizing: border-box; }
       textarea { min-height: 90px; resize: vertical; }
       .hint { margin: 5px 0 0; color: #5f6368; font-size: 12px; font-weight: 400; }
-      .actions { display: flex; align-items: center; gap: 12px; }
+      .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
       button { padding: 9px 18px; color: #fff; background: #1769d2; border: 0; border-radius: 7px; cursor: pointer; }
       button.secondary { color: inherit; background: transparent; border: 1px solid #bdc1c6; }
-      #status { color: #5f6368; font-size: 13px; }
+      button:disabled { opacity: .6; cursor: default; }
+      #status, #test-status { color: #5f6368; font-size: 13px; overflow-wrap: anywhere; }
       [hidden] { display: none !important; }
       @media (max-width: 520px) { .row { grid-template-columns: 1fr; gap: 7px; } }
       @media (prefers-color-scheme: dark) {
         body { color: #e8eaed; background: #202124; }
-        section, input[type="number"], input[type="url"], input[type="password"], input[type="email"], select, textarea { background: #292a2d; border-color: #5f6368; }
-        .intro, .hint, #status { color: #bdc1c6; }
+        section, input[type="number"], input[type="text"], input[type="url"], input[type="password"], input[type="email"], select, textarea { background: #292a2d; border-color: #5f6368; }
+        .intro, .hint, #status, #test-status { color: #bdc1c6; }
       }
     </style>
   </head>
@@ -38,6 +39,50 @@
     <h1>Selection Translator</h1>
     <p class="intro">Select English or Russian text on a page. The translation appears automatically near the selection.</p>
     <form id="settings-form">
+      <section id="provider-settings">
+        <h2>Translation provider</h2>
+        <div class="row">
+          <label for="provider">Provider</label>
+          <select id="provider">
+            <option value="azure">Azure Translator (free or paid)</option>
+            <option value="google">Google Cloud Translation (billing required)</option>
+            <option value="mymemory">MyMemory (keyless)</option>
+            <option value="lingva">Lingva (keyless)</option>
+            <option value="libretranslate">LibreTranslate (hosted or self-hosted)</option>
+          </select>
+        </div>
+        <div data-provider="azure" hidden>
+          <p>Use your own Azure quota instead of MyMemory’s. Azure offers <strong>F0 (2 million characters per month free)</strong> and <strong>S1 (pay as you go)</strong>.</p>
+          <p class="hint"><a href="https://portal.azure.com/#create/Microsoft.CognitiveServicesTextTranslation" target="_blank" rel="noopener noreferrer">Create an Azure Translator resource</a> and choose a pricing tier. Copy either key from <strong>Keys and Endpoint</strong>.</p>
+          <div class="row"><label for="azureApiKey">Azure Translator API key</label><input id="azureApiKey" type="password" autocomplete="off" required /></div>
+          <div class="row"><label for="azureRegion">Resource region (optional)</label><input id="azureRegion" type="text" autocomplete="off" placeholder="e.g. eastus" pattern="[A-Za-z0-9]+" aria-describedby="azure-region-hint" /></div>
+          <p class="hint" id="azure-region-hint">Leave blank for a Global Translator resource. Otherwise enter its region code (for example, eastus).</p>
+        </div>
+        <div data-provider="mymemory">
+          <p class="hint">MyMemory allows 5,000 characters per day anonymously, or 50,000 with a valid contact email. No API key is required.</p>
+          <div class="row"><label for="myMemoryEmail">Contact email (optional)</label><input id="myMemoryEmail" type="email" autocomplete="off" aria-describedby="mymemory-email-hint" /></div>
+          <p class="hint" id="mymemory-email-hint">If provided, your email is sent to MyMemory with each translation so they can contact you about service issues. Leave blank to use the anonymous allowance.</p>
+        </div>
+        <div data-provider="libretranslate" hidden>
+          <div class="row"><label for="libreTranslateUrl">Server URL</label><input id="libreTranslateUrl" type="url" required placeholder="http://localhost:5000" /></div>
+          <div class="row"><label for="libreTranslateApiKey">API key (optional)</label><input id="libreTranslateApiKey" type="password" autocomplete="off" /></div>
+          <p class="hint">Self-hosted servers are supported. Zen may ask for permission to contact the server when you test or save.</p>
+        </div>
+        <div data-provider="google" hidden>
+          <div class="row"><label for="googleApiKey">Google Cloud API key</label><input id="googleApiKey" type="password" autocomplete="off" required /></div>
+          <p class="hint">Enable Cloud Translation and billing, then <a href="https://cloud.google.com/translate/docs/setup" target="_blank" rel="noopener noreferrer">create a restricted API key</a> for Cloud Translation Basic.</p>
+        </div>
+        <div data-provider="lingva" hidden>
+          <div class="row"><label for="lingvaUrl">Lingva server URL</label><input id="lingvaUrl" type="url" required placeholder="https://lingva.ml" /></div>
+          <p class="hint">Uses the server's public API without an API key. Lingva retrieves translations from Google Translate.</p>
+        </div>
+        <p class="hint">API keys are saved locally in Zen, not synced. Test sends “Hello” to this provider only. It doesn’t save the form or use backups.</p>
+        <div class="actions">
+          <button type="button" class="secondary" id="test-provider">Test translation</button>
+          <span id="test-status" role="status" aria-live="polite"></span>
+        </div>
+      </section>
+
       <section>
         <h2>Behavior</h2>
         <div class="check"><input id="enabled" type="checkbox" /><label for="enabled">Enable Selection Translator</label></div>
@@ -63,37 +108,6 @@
             <option value="Meta">Command / Windows</option>
             <option value="Shift">Shift</option>
           </select>
-        </div>
-      </section>
-
-      <section>
-        <h2>Translation provider</h2>
-        <div class="row">
-          <label for="provider">Provider</label>
-          <select id="provider">
-            <option value="mymemory">MyMemory (keyless)</option>
-            <option value="libretranslate">LibreTranslate</option>
-            <option value="google">Google Cloud Translation</option>
-            <option value="lingva">Lingva (keyless)</option>
-          </select>
-        </div>
-        <div id="mymemory-settings">
-          <p class="hint">MyMemory allows 5,000 characters per day anonymously, or 50,000 with a valid contact email. No API key is required.</p>
-          <div class="row"><label for="myMemoryEmail">Contact email (optional)</label><input id="myMemoryEmail" type="email" autocomplete="off" aria-describedby="mymemory-email-hint" /></div>
-          <p class="hint" id="mymemory-email-hint">If provided, your email is sent to MyMemory with each translation so they can contact you about service issues. Leave blank to use the anonymous allowance.</p>
-        </div>
-        <div id="libre-settings" hidden>
-          <div class="row"><label for="libreTranslateUrl">Server URL</label><input id="libreTranslateUrl" type="url" required placeholder="http://localhost:5000" /></div>
-          <div class="row"><label for="libreTranslateApiKey">API key (optional)</label><input id="libreTranslateApiKey" type="password" autocomplete="off" /></div>
-          <p class="hint">Self-hosted servers are supported. Zen may ask for permission to contact the server when you save.</p>
-        </div>
-        <div id="google-settings" hidden>
-          <div class="row"><label for="googleApiKey">Google Cloud API key</label><input id="googleApiKey" type="password" autocomplete="off" required /></div>
-          <p class="hint">Uses the official Cloud Translation Basic API. Billing and API access must be configured in Google Cloud.</p>
-        </div>
-        <div id="lingva-settings" hidden>
-          <div class="row"><label for="lingvaUrl">Lingva server URL</label><input id="lingvaUrl" type="url" placeholder="https://lingva.ml" /></div>
-          <p class="hint">Uses the server's public API without an API key. Lingva retrieves translations from Google Translate.</p>
         </div>
       </section>
 

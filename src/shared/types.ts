@@ -1,23 +1,28 @@
 export type Language = "auto" | "en" | "ru";
 export type TargetLanguage = Exclude<Language, "auto">;
-export type ProviderId = "mymemory" | "libretranslate" | "google" | "lingva";
+export type ProviderId = "azure" | "google" | "libretranslate" | "lingva" | "mymemory";
 export type LanguageDirection = "auto" | "en-ru" | "ru-en";
 export type ModifierKey = "Alt" | "Control" | "Meta" | "Shift";
 
-export interface TranslationSettings {
-  enabled: boolean;
-  autoTranslate: boolean;
+export interface ProviderSettings {
   provider: ProviderId;
-  defaultDirection: LanguageDirection;
-  translationDelay: number;
-  requireModifier: boolean;
-  modifierKey: ModifierKey;
-  disabledSites: string[];
+  azureApiKey: string;
+  azureRegion: string;
   myMemoryEmail: string;
   libreTranslateUrl: string;
   libreTranslateApiKey: string;
   googleApiKey: string;
   lingvaUrl: string;
+}
+
+export interface TranslationSettings extends ProviderSettings {
+  enabled: boolean;
+  autoTranslate: boolean;
+  defaultDirection: LanguageDirection;
+  translationDelay: number;
+  requireModifier: boolean;
+  modifierKey: ModifierKey;
+  disabledSites: string[];
   fallbackEnabled: boolean;
   fallbackLingvaUrls: string[];
   fallbackLibreTranslateUrls: string[];

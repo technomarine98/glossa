@@ -1,9 +1,15 @@
+import { translateText } from "../providers";
+import { AZURE_TRANSLATOR_ORIGIN } from "../providers/azure";
 import { DEFAULT_SETTINGS, getSettings, saveSettings } from "../shared/settings";
-import type { TranslationSettings } from "../shared/types";
+import type { ProviderSettings, TranslationSettings } from "../shared/types";
 
 const form = document.querySelector<HTMLFormElement>("#settings-form")!;
 const status = document.querySelector<HTMLSpanElement>("#status")!;
 const provider = document.querySelector<HTMLSelectElement>("#provider")!;
+const providerSection = document.querySelector<HTMLElement>("#provider-settings")!;
+const testButton = document.querySelector<HTMLButtonElement>("#test-provider")!;
+const testStatus = document.querySelector<HTMLSpanElement>("#test-status")!;
+let connectionTest: AbortController | undefined;
 const requireModifier = document.querySelector<HTMLInputElement>("#requireModifier")!;
 const libreUrl = document.querySelector<HTMLInputElement>("#libreTranslateUrl")!;
 const libreKey = document.querySelector<HTMLInputElement>("#libreTranslateApiKey")!;
@@ -24,18 +30,12 @@ function select(id: string): HTMLSelectElement {
 }
 
 function updateVisibility(): void {
-  document.querySelector<HTMLElement>("#libre-settings")!.hidden = provider.value !== "libretranslate";
-  document.querySelector<HTMLElement>("#google-settings")!.hidden = provider.value !== "google";
-  document.querySelector<HTMLElement>("#mymemory-settings")!.hidden = provider.value !== "mymemory";
-  myMemoryEmail.disabled = provider.value !== "mymemory";
+  for (const section of providerSection.querySelectorAll<HTMLElement>("[data-provider]")) {
+    section.hidden = section.dataset.provider !== provider.value;
+    for (const field of section.querySelectorAll("input")) field.disabled = section.hidden;
+  }
   document.querySelector<HTMLElement>("#modifier-row")!.hidden = !requireModifier.checked;
-  libreUrl.required = provider.value === "libretranslate";
-  libreUrl.disabled = provider.value !== "libretranslate";
-  googleKey.required = provider.value === "google";
-  document.querySelector<HTMLElement>("#lingva-settings")!.hidden = provider.value !== "lingva";
   document.querySelector<HTMLElement>("#fallback-settings")!.hidden = !checkbox("fallbackEnabled").checked;
-  lingvaUrl.required = provider.value === "lingva";
-  lingvaUrl.disabled = provider.value !== "lingva";
 }
 
 function fillForm(settings: TranslationSettings): void {
@@ -46,6 +46,8 @@ function fillForm(settings: TranslationSettings): void {
   requireModifier.checked = settings.requireModifier;
   select("modifierKey").value = settings.modifierKey;
   provider.value = settings.provider;
+  input("azureApiKey").value = settings.azureApiKey;
+  input("azureRegion").value = settings.azureRegion;
   libreUrl.value = settings.libreTranslateUrl;
   libreKey.value = settings.libreTranslateApiKey;
   googleKey.value = settings.googleApiKey;
@@ -58,11 +60,24 @@ function fillForm(settings: TranslationSettings): void {
   updateVisibility();
 }
 
+function readProviderForm(): ProviderSettings {
+  return {
+    provider: provider.value as ProviderSettings["provider"],
+    azureApiKey: input("azureApiKey").value.trim(),
+    azureRegion: input("azureRegion").value.trim().toLowerCase(),
+    myMemoryEmail: myMemoryEmail.value.trim(),
+    libreTranslateUrl: libreUrl.value.trim(),
+    libreTranslateApiKey: libreKey.value.trim(),
+    googleApiKey: googleKey.value.trim(),
+    lingvaUrl: lingvaUrl.value.trim(),
+  };
+}
+
 function readForm(): TranslationSettings {
   return {
+    ...readProviderForm(),
     enabled: checkbox("enabled").checked,
     autoTranslate: checkbox("autoTranslate").checked,
-    provider: provider.value as TranslationSettings["provider"],
     defaultDirection: select("defaultDirection").value as TranslationSettings["defaultDirection"],
     translationDelay: Math.min(2000, Math.max(0, Number(input("translationDelay").value))),
     requireModifier: requireModifier.checked,
@@ -71,11 +86,6 @@ function readForm(): TranslationSettings {
       .split(/\s+/)
       .map((site) => site.trim().toLowerCase())
       .filter(Boolean),
-    myMemoryEmail: myMemoryEmail.value.trim(),
-    libreTranslateUrl: libreUrl.value.trim(),
-    libreTranslateApiKey: libreKey.value.trim(),
-    googleApiKey: googleKey.value.trim(),
-    lingvaUrl: lingvaUrl.value.trim(),
     fallbackEnabled: checkbox("fallbackEnabled").checked,
     fallbackLingvaUrls: readServerUrls("fallbackLingvaUrls"),
     fallbackLibreTranslateUrls: readServerUrls("fallbackLibreTranslateUrls"),
@@ -98,15 +108,57 @@ function readServerUrls(id: string): string[] {
   return [...new Set(lines.map((line) => serverUrl(line).href.replace(/\/$/, "")))];
 }
 
-async function requestProviderPermissions(settings: TranslationSettings): Promise<boolean> {
+async function requestProviderPermissions(settings: ProviderSettings, backupServers: string[] = []): Promise<boolean> {
   const servers = settings.provider === "libretranslate" ? [settings.libreTranslateUrl]
-    : settings.provider === "lingva" ? [settings.lingvaUrl] : [];
-  if (settings.fallbackEnabled) servers.push(...settings.fallbackLingvaUrls, ...settings.fallbackLibreTranslateUrls);
-  const origins = [...new Set(servers.map((server) => `${serverUrl(server).origin}/*`))];
+    : settings.provider === "lingva" ? [settings.lingvaUrl]
+      : settings.provider === "azure" ? [AZURE_TRANSLATOR_ORIGIN] : [];
+  const origins = [...new Set([...servers, ...backupServers].map((server) => `${serverUrl(server).origin}/*`))];
   return origins.length === 0 || browser.permissions.request({ origins });
 }
 
+function clearConnectionTest(): void {
+  connectionTest?.abort();
+  connectionTest = undefined;
+  testButton.disabled = false;
+  testStatus.textContent = "";
+}
+
+testButton.addEventListener("click", async () => {
+  for (const field of providerSection.querySelectorAll<HTMLInputElement>("input:enabled")) {
+    if (!field.reportValidity()) return;
+  }
+  const settings = readProviderForm();
+  const controller = new AbortController();
+  connectionTest = controller;
+  testButton.disabled = true;
+  testStatus.textContent = "Testing…";
+  try {
+    const permitted = await requestProviderPermissions(settings);
+    controller.signal.throwIfAborted();
+    if (!permitted) {
+      testStatus.textContent = "Allow access to the selected provider to test the connection.";
+      return;
+    }
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
+    const result = await translateText("Hello", "en", "ru", settings, signal);
+    controller.signal.throwIfAborted();
+    testStatus.textContent = `Translation received: “${result.text}” — save settings to use this provider.`;
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    testStatus.textContent = error instanceof DOMException && error.name === "TimeoutError"
+      ? "The translation test timed out. Try again."
+      : error instanceof TypeError ? "Could not reach the selected provider. Check the connection and provider settings."
+        : error instanceof Error ? error.message : "The translation test failed.";
+  } finally {
+    if (connectionTest === controller) {
+      connectionTest = undefined;
+      testButton.disabled = false;
+    }
+  }
+});
+
 provider.addEventListener("change", updateVisibility);
+providerSection.addEventListener("input", clearConnectionTest);
 requireModifier.addEventListener("change", updateVisibility);
 checkbox("fallbackEnabled").addEventListener("change", updateVisibility);
 form.addEventListener("submit", (event) => {
@@ -115,7 +167,8 @@ form.addEventListener("submit", (event) => {
     try {
       status.textContent = "Saving…";
       const settings = readForm();
-      const permitted = await requestProviderPermissions(settings);
+      const backupServers = settings.fallbackEnabled ? [...settings.fallbackLingvaUrls, ...settings.fallbackLibreTranslateUrls] : [];
+      const permitted = await requestProviderPermissions(settings, backupServers);
       if (!permitted) {
         status.textContent = "Permission to contact the selected translation servers is required.";
         return;
@@ -129,10 +182,12 @@ form.addEventListener("submit", (event) => {
 });
 
 document.querySelector("#reset")!.addEventListener("click", () => {
+  clearConnectionTest();
   fillForm(DEFAULT_SETTINGS);
   status.textContent = "Defaults restored. Save to apply them.";
 });
 
+updateVisibility();
 void getSettings().then((settings) => fillForm(settings)).catch((error: unknown) => {
   status.textContent = error instanceof Error ? error.message : "Could not load settings.";
 });

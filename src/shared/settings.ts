@@ -9,6 +9,8 @@ export const DEFAULT_SETTINGS: TranslationSettings = {
   requireModifier: false,
   modifierKey: "Alt",
   disabledSites: [],
+  azureApiKey: "",
+  azureRegion: "",
   myMemoryEmail: "",
   libreTranslateUrl: "https://libretranslate.com",
   libreTranslateApiKey: "",

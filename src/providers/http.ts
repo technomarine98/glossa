@@ -24,10 +24,10 @@ export function rateLimitError(
   return new RateLimitError(provider, Math.max(now + 1000, retryAt), dailyLimit);
 }
 
-export async function readProviderJson<T>(response: Response, provider: string): Promise<T> {
+export async function readProviderJson<T>(response: Response, provider: string, array = false): Promise<T> {
   try {
     const data: unknown = await response.json();
-    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Invalid JSON response");
+    if (!data || typeof data !== "object" || Array.isArray(data) !== array) throw new Error("Invalid JSON response");
     return data as T;
   } catch {
     // Rate limiting proxies may return HTML rather than the provider's usual JSON.

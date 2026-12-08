@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.1
+
+- Dismiss the translation popup when you click another control, even if the page keeps the previous text selected.
+
+## 1.2.0
+
+- Add Azure Translator with a personal API key and support for Azure’s free F0 and paid S1 tiers.
+- Test the chosen provider and credentials in settings before saving, without contacting backup services.
+- Package matching build and source ZIPs for Mozilla signing.
+
 ## 1.1.0
 
 - Add a keyless Lingva provider and automatic fallback to configurable Lingva and public LibreTranslate servers.
