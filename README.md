@@ -31,9 +31,9 @@ A temporarily loaded extension is removed when the browser closes.
 
 ### Update an installed copy
 
-For a permanent update, download the Mozilla-signed `.xpi` for **1.3.0** once it is available. In Zen, go to `about:addons` → gear menu → **Install Add-on From File**. Install it over the existing extension, then refresh open pages. The extension ID stays the same, so you don’t need to uninstall or re-enter your settings.
+For a permanent update, download the Mozilla-signed `.xpi` for **1.3.1** once it is available. In Zen, go to `about:addons` → gear menu → **Install Add-on From File**. Install it over the existing extension, then refresh open pages. The extension ID stays the same, so you don’t need to uninstall or re-enter your settings.
 
-The [1.3.0 build ZIP](releases/selection-translator-1.3.0.zip) is unsigned. The add-on owner can submit it as a new version of the existing add-on in the [Mozilla Developer Hub](https://addons.mozilla.org/developers/addons) and attach the [matching source ZIP](releases/selection-translator-1.3.0-source.zip). Download the signed `.xpi` from the submitted version once it is ready. Building the extension or pushing this repository does not update installed copies.
+The [1.3.1 build ZIP](releases/selection-translator-1.3.1.zip) is unsigned. The add-on owner can submit it as a new version of the existing add-on in the [Mozilla Developer Hub](https://addons.mozilla.org/developers/addons) and attach the [matching source ZIP](releases/selection-translator-1.3.1-source.zip). Download the signed `.xpi` from the submitted version once it is ready. Building the extension or pushing this repository does not update installed copies.
 
 If running from a temporary build, rebuild and click **Reload** in `about:debugging#/runtime/this-firefox`, then refresh open pages.
 
@@ -67,6 +67,8 @@ You can change:
 **MyMemory** is the default. It requires no account or API key, but its free service has usage limits and may occasionally be unavailable.
 
 MyMemory's [documented allowance](https://mymemory.translated.net/doc/usagelimits.php) is 5,000 characters per day anonymously, or 50,000 with a valid contact email. You can enter an optional **Contact email** in settings to use the higher allowance. That email is sent only to MyMemory, with each MyMemory translation request.
+
+MyMemory also has a separate [500 UTF-8 byte limit per request](https://mymemory.translated.net/doc/spec.php). Longer selections go to the configured backup services when automatic switching is enabled. If no backup can translate the selection, select a shorter passage or configure another provider.
 
 **LibreTranslate** supports a hosted service or your own server. Enter the server URL and, if required, its API key. Zen may ask permission to contact a custom server.
 

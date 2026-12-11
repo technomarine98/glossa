@@ -1,7 +1,11 @@
 import { detectLanguage } from "../shared/settings";
 import type { Language, TargetLanguage } from "../shared/types";
-import { ProviderError, type TranslationProvider, type TranslationResult } from "./types";
+import { ProviderError, ProviderTextLimitError, type TranslationProvider, type TranslationResult } from "./types";
 import { rateLimitError, readProviderJson } from "./http";
+
+const maxQueryBytes = 500;
+const encoder = new TextEncoder();
+const lengthLimitMessage = `MyMemory accepts up to ${maxQueryBytes} UTF-8 bytes per request. Select less text or configure a backup provider such as DeepL.`;
 
 interface MyMemoryResponse {
   responseData?: { translatedText?: string };
@@ -21,6 +25,10 @@ export class MyMemoryProvider implements TranslationProvider {
     target: TargetLanguage,
     signal?: AbortSignal,
   ): Promise<TranslationResult> {
+    if (text.length > maxQueryBytes || encoder.encode(text).byteLength > maxQueryBytes) {
+      throw new ProviderTextLimitError(lengthLimitMessage);
+    }
+
     const resolvedSource = source === "auto" ? detectLanguage(text) : source;
     const url = new URL("https://api.mymemory.translated.net/get");
     url.searchParams.set("q", text);
@@ -32,6 +40,9 @@ export class MyMemoryProvider implements TranslationProvider {
     const translatedText = data.responseData?.translatedText?.trim();
     const detail = [data.responseDetails, translatedText].filter(Boolean).join(" ");
     const dailyLimit = data.quotaFinished === true || /USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY/i.test(detail);
+    if (/^QUERY LENGTH LIMIT EXCEEDED\b/i.test(data.responseDetails?.trimStart() ?? "")) {
+      throw new ProviderTextLimitError(lengthLimitMessage);
+    }
     if (response.status === 429 || Number(data.responseStatus) === 429 || dailyLimit) {
       throw rateLimitError(response, "MyMemory", detail, dailyLimit);
     }

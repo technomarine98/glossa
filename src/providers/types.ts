@@ -25,6 +25,14 @@ export class ProviderError extends Error {
   }
 }
 
+// This input may work with another provider; it doesn't justify a cooldown.
+export class ProviderTextLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProviderTextLimitError";
+  }
+}
+
 export class RateLimitError extends ProviderError {
   constructor(
     readonly provider: string,

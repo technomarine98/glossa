@@ -267,6 +267,69 @@ const withBackups = {
   fallbackLibreTranslateUrls: ["https://libre.example.test"],
 };
 
+test("MyMemory accepts 500 UTF-8 bytes; longer selections use DeepL without pausing MyMemory", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    const { hostname, searchParams } = new URL(url);
+    if (hostname === "api.mymemory.translated.net") {
+      calls.push([hostname, searchParams.get("q")]);
+      return success();
+    }
+    assert.equal(hostname, "api-free.deepl.com");
+    calls.push([hostname, JSON.parse(request.body).text[0]]);
+    return json({ translations: [{ text: "Резерв" }] });
+  });
+  const service = new TranslationService(0);
+  const settings = { ...withBackups, deepLApiKey: "test-key:fx" };
+  for (const [fits, tooLong] of [["a".repeat(500), "a".repeat(501)], ["я".repeat(250), "я".repeat(251)]]) {
+    const { result: backup } = await translate(service, tooLong, { settings });
+    assert.deepEqual([backup.text, backup.provider, backup.fallback], ["Резерв", "DeepL", true]);
+    const { result: primary } = await translate(service, ` ${fits} `, { settings });
+    assert.equal(primary.provider, "MyMemory");
+    assert.deepEqual(calls.splice(0), [["api-free.deepl.com", tooLong], ["api.mymemory.translated.net", fits]]);
+  }
+});
+
+test("a MyMemory request-length rejection falls through to a keyless backup", async (t) => {
+  const hosts = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const { hostname } = new URL(url);
+    hosts.push(hostname);
+    return hostname === "api.mymemory.translated.net"
+      ? json({ responseStatus: 403, responseDetails: "QUERY LENGTH LIMIT EXCEEDED. MAX ALLOWED QUERY : 500 CHARS" })
+      : json({ translation: "Резерв" });
+  });
+  const { result } = await translate(new TranslationService(0), "Hello", { settings: withBackups });
+  assert.equal(result.provider, "Lingva");
+  assert.equal(result.fallback, true);
+  assert.deepEqual(hosts, ["api.mymemory.translated.net", "lingva.example.test"]);
+});
+
+test("oversized MyMemory selections without a usable backup retain the length hint", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
+  const service = new TranslationService(0);
+  const text = "a".repeat(501);
+  const hint = /500 UTF-8 bytes per request\. Select less text/;
+  for (const settings of [
+    { ...withBackups, fallbackEnabled: false, deepLApiKey: "test-key:fx" },
+    { ...withBackups, fallbackLingvaUrls: [], fallbackLibreTranslateUrls: [] },
+  ]) {
+    await assert.rejects(translate(service, text, { settings }), (error) => {
+      assert.match(error.message, hint);
+      assert.equal(error.retryAt, undefined);
+      return true;
+    });
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+  await assert.rejects(translate(service, text, { settings: withBackups }), (error) => {
+    assert.ok(error instanceof FallbackError);
+    assert.match(error.message, hint);
+    assert.match(error.message, /Lingva: temporarily unavailable/);
+    return true;
+  });
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
 test("DeepL Free and Pro use the appropriate API host and language codes", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", async (_url, request) => {
     const { target_lang } = JSON.parse(request.body);

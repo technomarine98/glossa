@@ -1,5 +1,5 @@
 import { providerName, translateText } from "../providers";
-import { FallbackError, ProviderError, ProviderUnavailableError, RateLimitError, type TranslationResult } from "../providers/types";
+import { FallbackError, ProviderError, ProviderTextLimitError, ProviderUnavailableError, RateLimitError, type TranslationResult } from "../providers/types";
 import { detectLanguage } from "../shared/settings";
 import type { Language, TargetLanguage, TranslationSettings } from "../shared/types";
 import { TranslationCache } from "./cache";
@@ -122,6 +122,7 @@ export class TranslationService {
   ): Promise<{ result: TranslationResult; cached: boolean }> {
     const attempted = new Set<string>();
     const errors: Array<RateLimitError | ProviderUnavailableError> = [];
+    let textLimit: ProviderTextLimitError | undefined;
     const candidates = [settings, ...fallbackSettings(settings)];
     for (const [index, candidate] of candidates.entries()) {
       signal.throwIfAborted();
@@ -134,15 +135,19 @@ export class TranslationService {
         return { ...response, result: { ...response.result, provider: providerName(candidate), fallback } };
       } catch (error) {
         signal.throwIfAborted();
-        if (!(error instanceof RateLimitError || error instanceof ProviderUnavailableError)) throw error;
         if (!settings.fallbackEnabled) throw error;
-        errors.push(error);
+        if (error instanceof ProviderTextLimitError) textLimit = error;
+        else if (error instanceof RateLimitError || error instanceof ProviderUnavailableError) errors.push(error);
+        else throw error;
       }
     }
-    if (errors.length === 1) throw errors[0];
+    if (textLimit && errors.length === 0) throw textLimit;
+    if (!textLimit && errors.length === 1) throw errors[0];
+    const failures = [...new Set(errors.map((error) => `${error.provider}: ${error instanceof RateLimitError ? "usage limit reached." : "temporarily unavailable."}`))];
+    if (textLimit) failures.unshift(textLimit.message);
     throw new FallbackError(
       Math.min(...errors.map((error) => error.retryAt)),
-      [...new Set(errors.map((error) => `${error.provider}: ${error instanceof RateLimitError ? "usage limit reached." : "temporarily unavailable."}`))],
+      failures,
     );
   }
 
