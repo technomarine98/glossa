@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2
+
+- Add a custom extension icon for Zen’s add-ons manager.
+
 ## 1.3.1
 
 - Send selections over MyMemory's 500-byte per-request limit to the configured backups. If none can translate the selection, explain how to shorten it or choose another provider.

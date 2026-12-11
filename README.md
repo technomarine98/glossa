@@ -31,9 +31,9 @@ A temporarily loaded extension is removed when the browser closes.
 
 ### Update an installed copy
 
-For a permanent update, download the Mozilla-signed `.xpi` for **1.3.1** once it is available. In Zen, go to `about:addons` → gear menu → **Install Add-on From File**. Install it over the existing extension, then refresh open pages. The extension ID stays the same, so you don’t need to uninstall or re-enter your settings.
+For a permanent update, download the Mozilla-signed `.xpi` for **1.3.2** once it is available. In Zen, go to `about:addons` → gear menu → **Install Add-on From File**. Install it over the existing extension, then refresh open pages. The extension ID stays the same, so you don’t need to uninstall or re-enter your settings.
 
-The [1.3.1 build ZIP](releases/selection-translator-1.3.1.zip) is unsigned. The add-on owner can submit it as a new version of the existing add-on in the [Mozilla Developer Hub](https://addons.mozilla.org/developers/addons) and attach the [matching source ZIP](releases/selection-translator-1.3.1-source.zip). Download the signed `.xpi` from the submitted version once it is ready. Building the extension or pushing this repository does not update installed copies.
+The [1.3.2 build ZIP](releases/selection-translator-1.3.2.zip) is unsigned. The add-on owner can submit it as a new version of the existing add-on in the [Mozilla Developer Hub](https://addons.mozilla.org/developers/addons) and attach the [matching source ZIP](releases/selection-translator-1.3.2-source.zip). Download the signed `.xpi` from the submitted version once it is ready. Building the extension or pushing this repository does not update installed copies.
 
 If running from a temporary build, rebuild and click **Reload** in `about:debugging#/runtime/this-firefox`, then refresh open pages.
 
