@@ -19,7 +19,7 @@ const bundle = await build({
 const output = Array.isArray(bundle) ? bundle[0] : bundle;
 const code = output.output.find((item) => item.type === "chunk").code;
 const {
-  TranslationService, DEFAULT_SETTINGS: APP_DEFAULT_SETTINGS, AzureProvider, MyMemoryProvider, GoogleProvider,
+  TranslationService, DEFAULT_SETTINGS: APP_DEFAULT_SETTINGS, AzureProvider, DeepLProvider, MyMemoryProvider, GoogleProvider,
   LibreTranslateProvider, LingvaProvider, RateLimitError, ProviderError, ProviderUnavailableError, FallbackError, rateLimitError,
 } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 
@@ -35,6 +35,7 @@ const translate = (service, text, options = {}) => service.translate(
 
 const providers = [
   ["Azure Translator", () => new AzureProvider("test-key", "")],
+  ["DeepL", () => new DeepLProvider("test-key:fx")],
   ["MyMemory", () => new MyMemoryProvider()],
   ["Google Cloud", () => new GoogleProvider("test-key")],
   ["LibreTranslate", () => new LibreTranslateProvider("https://example.test", "")],
@@ -266,6 +267,88 @@ const withBackups = {
   fallbackLibreTranslateUrls: ["https://libre.example.test"],
 };
 
+test("DeepL Free and Pro use the appropriate API host and language codes", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async (_url, request) => {
+    const { target_lang } = JSON.parse(request.body);
+    return target_lang === "RU"
+      ? json({ translations: [{ text: "Привет", detected_source_language: "EN" }] })
+      : json({ translations: [{ text: "Hello", detected_source_language: "RU" }] });
+  });
+  const controller = new AbortController();
+  for (const [key, host, text, source, target, requestBody, translatedText, detectedLanguage] of [
+    ["test-free:fx", "api-free.deepl.com", "Hello", "auto", "ru", { text: ["Hello"], target_lang: "RU" }, "Привет", "en"],
+    ["test-pro", "api.deepl.com", "Привет", "ru", "en", { text: ["Привет"], source_lang: "RU", target_lang: "EN-US" }, "Hello", "ru"],
+  ]) {
+    const result = await new DeepLProvider(key).translate(text, source, target, controller.signal);
+    assert.deepEqual(result, { text: translatedText, detectedLanguage });
+    const [url, request] = fetch.mock.calls.at(-1).arguments;
+    assert.equal(url.href, `https://${host}/v2/translate`);
+    assert.equal(request.method, "POST");
+    assert.equal(request.headers.Authorization, `DeepL-Auth-Key ${key}`);
+    assert.equal(request.credentials, "omit");
+    assert.equal(request.redirect, "error");
+    assert.equal(request.signal, controller.signal);
+    assert.deepEqual(JSON.parse(request.body), requestBody);
+  }
+});
+
+test("DeepL takes over when MyMemory reports a daily limit in a successful HTTP response", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async (url) => {
+    if (new URL(url).hostname === "api.mymemory.translated.net") {
+      return json({ responseStatus: "429", quotaFinished: true });
+    }
+    return json({ translations: [{ text: "Привет", detected_source_language: "EN" }] });
+  });
+  const settings = { ...withBackups, deepLApiKey: "test-key:fx" };
+  const service = new TranslationService(0);
+  const { result } = await translate(service, "Hello", { settings });
+  assert.deepEqual(result, { text: "Привет", detectedLanguage: "en", provider: "DeepL", fallback: true });
+  assert.equal((await translate(service, "Hello", { settings })).cached, true);
+  await translate(service, "Another selection", { settings });
+  assert.deepEqual(fetch.mock.calls.map(({ arguments: [url] }) => new URL(url).hostname), [
+    "api.mymemory.translated.net", "api-free.deepl.com", "api-free.deepl.com",
+  ]);
+});
+
+test("an exhausted DeepL account falls through without leaking its key and stays skipped after restart", async (t) => {
+  t.mock.method(Date, "now", () => now);
+  const fetch = t.mock.method(globalThis, "fetch", async (url, request) => {
+    switch (new URL(url).hostname) {
+      case "api.mymemory.translated.net": return json({}, { status: 429, headers: { "Retry-After": "7200" } });
+      case "api-free.deepl.com": return new Response(null, { status: 456 });
+      case "api.deepl.com": return json({ translations: [{ text: "Замена" }] });
+      case "lingva.example.test":
+        assert.equal(request.headers, undefined);
+        assert.doesNotMatch(url.href, /private-key/);
+        return json({ translation: "Резерв" });
+      default: assert.fail(`Unexpected request: ${url}`);
+    }
+  });
+  const settings = { ...withBackups, deepLApiKey: "private-key:fx" };
+  let stored;
+  const service = new TranslationService(0, async (cooldowns) => { stored = structuredClone(cooldowns); });
+  assert.equal((await translate(service, "First", { settings })).result.provider, "Lingva");
+  assert.doesNotMatch(JSON.stringify(stored), /private-key/);
+  const restarted = new TranslationService(0);
+  restarted.restoreCooldowns(stored);
+  assert.equal((await translate(restarted, "Second", { settings })).result.provider, "Lingva");
+  const replacement = { ...settings, deepLApiKey: "new-pro-key" };
+  assert.equal((await translate(restarted, "Third", { settings: replacement })).result.provider, "DeepL");
+  assert.deepEqual(fetch.mock.calls.map(({ arguments: [url] }) => new URL(url).hostname), [
+    "api.mymemory.translated.net", "api-free.deepl.com", "lingva.example.test", "lingva.example.test", "api.deepl.com",
+  ]);
+});
+
+test("DeepL's connection test distinguishes missing, rejected, and exhausted keys", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 403 }));
+  await assert.rejects(new DeepLProvider("").translate("Hello", "en", "ru", signal()), /Enter a DeepL API key/);
+  assert.equal(fetch.mock.callCount(), 0);
+  const provider = new DeepLProvider("test-key:fx");
+  await assert.rejects(provider.translate("Hello", "en", "ru", signal()), /Check your DeepL API key/);
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 456 }));
+  await assert.rejects(provider.translate("Hello", "en", "ru", signal()), /DeepL's API quota is exhausted/);
+});
+
 test("Azure Translator: regional key stays in headers and translations report Azure", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", async () => json([{ translations: [{ text: "Привет" }] }]));
   const settings = { ...withBackups, provider: "azure", azureApiKey: "test-key", azureRegion: "eastus" };
@@ -367,7 +450,7 @@ test("a blocked Lingva backup falls through to keyless LibreTranslate", async (t
 test("automatic switching can be disabled", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", async () => json({}, { status: 429 }));
   await assert.rejects(translate(new TranslationService(0), "Hello", {
-    settings: { ...withBackups, fallbackEnabled: false },
+    settings: { ...withBackups, fallbackEnabled: false, deepLApiKey: "test-key:fx" },
   }), RateLimitError);
   assert.equal(fetch.mock.callCount(), 1);
 });
@@ -382,7 +465,7 @@ test("empty backup lists preserve the main provider's error without extra reques
 
 test("primary success never contacts a backup and reports the actual provider", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", async () => success());
-  const response = await translate(new TranslationService(0), "Hello", { settings: withBackups });
+  const response = await translate(new TranslationService(0), "Hello", { settings: { ...withBackups, deepLApiKey: "test-key:fx" } });
   assert.equal(response.result.provider, "MyMemory");
   assert.equal(response.result.fallback, false);
   assert.equal(fetch.mock.callCount(), 1);

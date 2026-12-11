@@ -1,6 +1,7 @@
 import { detectLanguage } from "../shared/settings";
 import type { Language, ProviderSettings, TargetLanguage } from "../shared/types";
 import { AzureProvider } from "./azure";
+import { DeepLProvider } from "./deepl";
 import { GoogleProvider } from "./google";
 import { LibreTranslateProvider } from "./libretranslate";
 import { LingvaProvider } from "./lingva";
@@ -9,6 +10,7 @@ import type { TranslationProvider, TranslationResult } from "./types";
 
 const providerNames = {
   azure: "Azure Translator",
+  deepl: "DeepL",
   google: "Google Cloud",
   libretranslate: "LibreTranslate",
   lingva: "Lingva",
@@ -22,6 +24,7 @@ export function providerName(settings: ProviderSettings): string {
 function createProvider(settings: ProviderSettings): TranslationProvider {
   switch (settings.provider) {
     case "azure": return new AzureProvider(settings.azureApiKey, settings.azureRegion);
+    case "deepl": return new DeepLProvider(settings.deepLApiKey);
     case "google": return new GoogleProvider(settings.googleApiKey);
     case "libretranslate": return new LibreTranslateProvider(settings.libreTranslateUrl, settings.libreTranslateApiKey);
     case "lingva": return new LingvaProvider(settings.lingvaUrl);

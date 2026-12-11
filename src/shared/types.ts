@@ -1,6 +1,6 @@
 export type Language = "auto" | "en" | "ru";
 export type TargetLanguage = Exclude<Language, "auto">;
-export type ProviderId = "azure" | "google" | "libretranslate" | "lingva" | "mymemory";
+export type ProviderId = "azure" | "deepl" | "google" | "libretranslate" | "lingva" | "mymemory";
 export type LanguageDirection = "auto" | "en-ru" | "ru-en";
 export type ModifierKey = "Alt" | "Control" | "Meta" | "Shift";
 
@@ -8,6 +8,7 @@ export interface ProviderSettings {
   provider: ProviderId;
   azureApiKey: string;
   azureRegion: string;
+  deepLApiKey: string;
   myMemoryEmail: string;
   libreTranslateUrl: string;
   libreTranslateApiKey: string;

@@ -8,7 +8,7 @@ A small, quiet translation companion for Zen Browser. Select English or Russian 
 - Shows a compact popup near the selected text.
 - Lets you copy the translation or swap the language direction.
 - Remembers recent translations so repeated selections appear quickly.
-- Automatically switches to free Lingva and public LibreTranslate backup servers when the main provider is unavailable.
+- Automatically switches to DeepL (with your API key), then Lingva and public LibreTranslate servers, when the main provider is unavailable.
 - Works on regular and dynamically updated webpages.
 - Supports light and dark themes.
 - Can be turned off everywhere or only on websites you choose.
@@ -31,9 +31,9 @@ A temporarily loaded extension is removed when the browser closes.
 
 ### Update an installed copy
 
-For a permanent update, download the Mozilla-signed `.xpi` for **1.2.1**. In Zen, go to `about:addons` → gear menu → **Install Add-on From File**. Install it over the existing extension, then refresh open pages. The extension ID stays the same, so you don’t need to uninstall or re-enter your settings.
+For a permanent update, download the Mozilla-signed `.xpi` for **1.3.0** once it is available. In Zen, go to `about:addons` → gear menu → **Install Add-on From File**. Install it over the existing extension, then refresh open pages. The extension ID stays the same, so you don’t need to uninstall or re-enter your settings.
 
-The [1.2.1 build ZIP](releases/selection-translator-1.2.1.zip) is unsigned. The add-on owner can submit it as a new version of the existing add-on in the [Mozilla Developer Hub](https://addons.mozilla.org/developers/addons) and attach the [matching source ZIP](releases/selection-translator-1.2.1-source.zip). Download the signed `.xpi` from the submitted version once it is ready. Building the extension or pushing this repository does not update installed copies.
+The [1.3.0 build ZIP](releases/selection-translator-1.3.0.zip) is unsigned. The add-on owner can submit it as a new version of the existing add-on in the [Mozilla Developer Hub](https://addons.mozilla.org/developers/addons) and attach the [matching source ZIP](releases/selection-translator-1.3.0-source.zip). Download the signed `.xpi` from the submitted version once it is ready. Building the extension or pushing this repository does not update installed copies.
 
 If running from a temporary build, rebuild and click **Reload** in `about:debugging#/runtime/this-firefox`, then refresh open pages.
 
@@ -78,11 +78,13 @@ MyMemory's [documented allowance](https://mymemory.translated.net/doc/usagelimit
 
 ### Automatic backup services
 
-Automatic switching is enabled by default, including for existing installations. When the main provider reaches a limit, returns a server error, cannot be reached, or times out, the extension tries the configured Lingva servers, then the configured keyless LibreTranslate servers. Each group supports up to two URLs. The default public servers come from the [Lingva instance list](https://github.com/thedaviddelta/lingva-translate#instances) and [LibreTranslate mirrors](https://docs.libretranslate.com/community/mirrors/).
+Automatic switching is enabled by default, including for existing installations. When the main provider reaches a limit, returns a server error, cannot be reached, or times out, the extension tries DeepL if configured, then the configured Lingva servers, then the configured keyless LibreTranslate servers. Each public service supports up to two URLs. The default public servers come from the [Lingva instance list](https://github.com/thedaviddelta/lingva-translate#instances) and [LibreTranslate mirrors](https://docs.libretranslate.com/community/mirrors/).
+
+To keep using MyMemory and switch to DeepL when MyMemory reaches its limit, open **Backup translation services**, keep automatic switching enabled, and paste a key from your [DeepL API account](https://www.deepl.com/your-account/keys) into **DeepL API key**. API Free and API Pro keys work. Click **Test DeepL backup** to send “Hello” to DeepL only, allow Zen to contact DeepL if prompted, then click **Save settings**. Leave the key blank to skip DeepL.
 
 Requests have bounded timeouts (8 seconds for the main provider, 4 seconds for each backup). Rate-limited servers retain their provider-supplied cooldown. Other unavailable servers are skipped for 30 seconds. The main provider is tried again after its cooldown, and the popup names the service that produced the translation, marking backup results.
 
-In **Backup translation services**, disable automatic switching to use only your main provider, or change the server lists. Empty lists skip that service. Zen requests permission for a new server address when you test or save it. Backup servers receive only the selected text and language direction, never your primary provider's API keys or contact email. Closing the popup or selecting different text cancels the pending chain. Configuration errors, such as a missing API key, are shown directly.
+In **Backup translation services**, disable automatic switching to use only your main provider, or change the server lists. Empty lists skip that service. Zen requests permission for new servers when you test or save. Only DeepL receives your DeepL API key; public backups receive only the selected text and language direction. Closing the popup or selecting different text cancels the pending chain. Configuration errors for the main provider, such as a missing API key, are shown directly.
 
 Public community servers can have limits or outages. Live checks during preparation of 1.1.0 returned errors or timeouts for the default public endpoints; the switching logic is covered by automated tests, but their live availability is not guaranteed. If all services are unavailable, the popup reports the failure and enables Retry after the earliest cooldown expires.
 
@@ -94,7 +96,7 @@ For a daily allowance, wait for it to reset or change providers in settings. Inc
 
 ## Privacy
 
-The extension sends the text you select to your chosen provider. With automatic switching enabled, that text can also be sent to the configured Lingva and LibreTranslate backup servers if earlier services fail. It does not send entire pages or browsing history. Lingva retrieves translations from Google Translate. Disable automatic switching if you want selected text sent only to your main provider.
+The extension sends the text you select to your chosen provider. With automatic switching enabled, it can also send that text to DeepL if you configured a key, or to the configured Lingva and LibreTranslate backup servers if earlier services fail. It does not send entire pages or browsing history. Lingva retrieves translations from Google Translate. Disable automatic switching if you want selected text sent only to your main provider.
 
 Provider requests are subject to that provider's own privacy policy. Translation settings, any API keys, and the optional MyMemory contact email you enter are stored locally in the browser. Recent translations are cached temporarily in memory. Provider cooldowns are kept in browser session storage, which is cleared when the browser closes.
 

@@ -19,9 +19,12 @@ export interface SavedCooldown {
   detail?: string;
 }
 
-function providerKey(settings: TranslationSettings): string {
+function providerKey(settings: TranslationSettings): string | Promise<string> {
   switch (settings.provider) {
     case "azure": return JSON.stringify([settings.provider, settings.azureApiKey, settings.azureRegion]);
+    // Cooldown keys are persisted in session storage; don't put the credential there.
+    case "deepl": return crypto.subtle.digest("SHA-256", new TextEncoder().encode(settings.deepLApiKey))
+      .then((digest) => JSON.stringify([settings.provider, btoa(String.fromCharCode(...new Uint8Array(digest)))]));
     case "google": return JSON.stringify([settings.provider, settings.googleApiKey]);
     case "libretranslate": return JSON.stringify([settings.provider, settings.libreTranslateUrl, settings.libreTranslateApiKey]);
     case "mymemory": return JSON.stringify([settings.provider, settings.myMemoryEmail]);
@@ -38,6 +41,7 @@ function endpointKey(settings: TranslationSettings): string {
 function fallbackSettings(settings: TranslationSettings): TranslationSettings[] {
   if (!settings.fallbackEnabled) return [];
   return [
+    ...(settings.deepLApiKey && settings.provider !== "deepl" ? [{ ...settings, provider: "deepl" as const }] : []),
     ...settings.fallbackLingvaUrls.slice(0, 2).map((lingvaUrl) => ({ ...settings, provider: "lingva" as const, lingvaUrl })),
     ...settings.fallbackLibreTranslateUrls.slice(0, 2).map((libreTranslateUrl) => ({
       ...settings, provider: "libretranslate" as const, libreTranslateUrl, libreTranslateApiKey: "",
@@ -153,7 +157,7 @@ export class TranslationService {
     signal.throwIfAborted();
     const normalizedText = text.trim();
     const resolvedSource = source === "auto" ? detectLanguage(normalizedText) : source;
-    const provider = providerKey(settings);
+    const provider = await providerKey(settings);
     const key = JSON.stringify([provider, normalizedText, resolvedSource, target]);
     const cached = this.cache.get(key);
     if (cached) return { result: cached, cached: true };

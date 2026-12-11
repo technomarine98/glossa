@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+
+- Add DeepL as the first automatic backup when MyMemory or another main provider reaches a limit or is unavailable.
+- Save and test a DeepL API Free or Pro key in Backup translation services without changing your main provider.
+
 ## 1.2.1
 
 - Dismiss the translation popup when you click another control, even if the page keeps the previous text selected.

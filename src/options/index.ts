@@ -1,5 +1,6 @@
 import { translateText } from "../providers";
 import { AZURE_TRANSLATOR_ORIGIN } from "../providers/azure";
+import { deepLOrigin } from "../providers/deepl";
 import { DEFAULT_SETTINGS, getSettings, saveSettings } from "../shared/settings";
 import type { ProviderSettings, TranslationSettings } from "../shared/types";
 
@@ -7,9 +8,7 @@ const form = document.querySelector<HTMLFormElement>("#settings-form")!;
 const status = document.querySelector<HTMLSpanElement>("#status")!;
 const provider = document.querySelector<HTMLSelectElement>("#provider")!;
 const providerSection = document.querySelector<HTMLElement>("#provider-settings")!;
-const testButton = document.querySelector<HTMLButtonElement>("#test-provider")!;
-const testStatus = document.querySelector<HTMLSpanElement>("#test-status")!;
-let connectionTest: AbortController | undefined;
+const deepLKey = document.querySelector<HTMLInputElement>("#deepLApiKey")!;
 const requireModifier = document.querySelector<HTMLInputElement>("#requireModifier")!;
 const libreUrl = document.querySelector<HTMLInputElement>("#libreTranslateUrl")!;
 const libreKey = document.querySelector<HTMLInputElement>("#libreTranslateApiKey")!;
@@ -48,6 +47,7 @@ function fillForm(settings: TranslationSettings): void {
   provider.value = settings.provider;
   input("azureApiKey").value = settings.azureApiKey;
   input("azureRegion").value = settings.azureRegion;
+  deepLKey.value = settings.deepLApiKey;
   libreUrl.value = settings.libreTranslateUrl;
   libreKey.value = settings.libreTranslateApiKey;
   googleKey.value = settings.googleApiKey;
@@ -65,6 +65,7 @@ function readProviderForm(): ProviderSettings {
     provider: provider.value as ProviderSettings["provider"],
     azureApiKey: input("azureApiKey").value.trim(),
     azureRegion: input("azureRegion").value.trim().toLowerCase(),
+    deepLApiKey: deepLKey.value.trim(),
     myMemoryEmail: myMemoryEmail.value.trim(),
     libreTranslateUrl: libreUrl.value.trim(),
     libreTranslateApiKey: libreKey.value.trim(),
@@ -109,58 +110,82 @@ function readServerUrls(id: string): string[] {
 }
 
 async function requestProviderPermissions(settings: ProviderSettings, backupServers: string[] = []): Promise<boolean> {
-  const servers = settings.provider === "libretranslate" ? [settings.libreTranslateUrl]
-    : settings.provider === "lingva" ? [settings.lingvaUrl]
-      : settings.provider === "azure" ? [AZURE_TRANSLATOR_ORIGIN] : [];
-  const origins = [...new Set([...servers, ...backupServers].map((server) => `${serverUrl(server).origin}/*`))];
+  const server = settings.provider === "libretranslate" ? settings.libreTranslateUrl
+    : settings.provider === "lingva" ? settings.lingvaUrl
+      : settings.provider === "azure" ? AZURE_TRANSLATOR_ORIGIN
+        : settings.provider === "deepl" && settings.deepLApiKey ? deepLOrigin(settings.deepLApiKey) : undefined;
+  const origins = [...new Set((server ? [server, ...backupServers] : backupServers)
+    .map((url) => `${serverUrl(url).origin}/*`))];
   return origins.length === 0 || browser.permissions.request({ origins });
 }
 
-function clearConnectionTest(): void {
-  connectionTest?.abort();
-  connectionTest = undefined;
-  testButton.disabled = false;
-  testStatus.textContent = "";
+function setupConnectionTest(
+  buttonId: string,
+  statusId: string,
+  fields: HTMLElement,
+  readSettings: () => ProviderSettings | undefined,
+): () => void {
+  const button = document.querySelector<HTMLButtonElement>(`#${buttonId}`)!;
+  const output = document.querySelector<HTMLElement>(`#${statusId}`)!;
+  let connectionTest: AbortController | undefined;
+
+  function clear(): void {
+    connectionTest?.abort();
+    connectionTest = undefined;
+    button.disabled = false;
+    output.textContent = "";
+  }
+
+  fields.addEventListener("input", clear);
+  button.addEventListener("click", async () => {
+    const settings = readSettings();
+    if (!settings) return;
+    const controller = new AbortController();
+    connectionTest = controller;
+    button.disabled = true;
+    output.textContent = "Testing…";
+    try {
+      const permitted = await requestProviderPermissions(settings);
+      controller.signal.throwIfAborted();
+      if (!permitted) {
+        output.textContent = "Allow access to the selected provider to test the connection.";
+        return;
+      }
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
+      const result = await translateText("Hello", "en", "ru", settings, signal);
+      controller.signal.throwIfAborted();
+      output.textContent = `Translation received: “${result.text}” — save settings to use this provider.`;
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      output.textContent = error instanceof DOMException && error.name === "TimeoutError"
+        ? "The translation test timed out. Try again."
+        : error instanceof TypeError ? "Could not reach the selected provider. Check the connection and provider settings."
+          : error instanceof Error ? error.message : "The translation test failed.";
+    } finally {
+      if (connectionTest === controller) {
+        connectionTest = undefined;
+        button.disabled = false;
+      }
+    }
+  });
+  return clear;
 }
 
-testButton.addEventListener("click", async () => {
+const clearProviderTest = setupConnectionTest("test-provider", "test-status", providerSection, () => {
   for (const field of providerSection.querySelectorAll<HTMLInputElement>("input:enabled")) {
-    if (!field.reportValidity()) return;
+    if (!field.reportValidity()) return undefined;
   }
-  const settings = readProviderForm();
-  const controller = new AbortController();
-  connectionTest = controller;
-  testButton.disabled = true;
-  testStatus.textContent = "Testing…";
-  try {
-    const permitted = await requestProviderPermissions(settings);
-    controller.signal.throwIfAborted();
-    if (!permitted) {
-      testStatus.textContent = "Allow access to the selected provider to test the connection.";
-      return;
-    }
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
-    const result = await translateText("Hello", "en", "ru", settings, signal);
-    controller.signal.throwIfAborted();
-    testStatus.textContent = `Translation received: “${result.text}” — save settings to use this provider.`;
-  } catch (error) {
-    if (controller.signal.aborted) return;
-    testStatus.textContent = error instanceof DOMException && error.name === "TimeoutError"
-      ? "The translation test timed out. Try again."
-      : error instanceof TypeError ? "Could not reach the selected provider. Check the connection and provider settings."
-        : error instanceof Error ? error.message : "The translation test failed.";
-  } finally {
-    if (connectionTest === controller) {
-      connectionTest = undefined;
-      testButton.disabled = false;
-    }
-  }
+  return readProviderForm();
 });
+const clearDeepLTest = setupConnectionTest("test-deepl", "test-deepl-status", deepLKey,
+  () => ({ ...readProviderForm(), provider: "deepl" }));
 
 provider.addEventListener("change", updateVisibility);
-providerSection.addEventListener("input", clearConnectionTest);
 requireModifier.addEventListener("change", updateVisibility);
-checkbox("fallbackEnabled").addEventListener("change", updateVisibility);
+checkbox("fallbackEnabled").addEventListener("change", () => {
+  clearDeepLTest();
+  updateVisibility();
+});
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   void (async () => {
@@ -168,6 +193,7 @@ form.addEventListener("submit", (event) => {
       status.textContent = "Saving…";
       const settings = readForm();
       const backupServers = settings.fallbackEnabled ? [...settings.fallbackLingvaUrls, ...settings.fallbackLibreTranslateUrls] : [];
+      if (settings.fallbackEnabled && settings.deepLApiKey) backupServers.push(deepLOrigin(settings.deepLApiKey));
       const permitted = await requestProviderPermissions(settings, backupServers);
       if (!permitted) {
         status.textContent = "Permission to contact the selected translation servers is required.";
@@ -182,7 +208,8 @@ form.addEventListener("submit", (event) => {
 });
 
 document.querySelector("#reset")!.addEventListener("click", () => {
-  clearConnectionTest();
+  clearProviderTest();
+  clearDeepLTest();
   fillForm(DEFAULT_SETTINGS);
   status.textContent = "Defaults restored. Save to apply them.";
 });

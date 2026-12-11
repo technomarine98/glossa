@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Selection Translator for Zen",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Instant English–Russian translations beside your text selection.",
   "permissions": ["storage", "clipboardWrite"],
   "host_permissions": [

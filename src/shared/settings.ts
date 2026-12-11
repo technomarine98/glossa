@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS: TranslationSettings = {
   disabledSites: [],
   azureApiKey: "",
   azureRegion: "",
+  deepLApiKey: "",
   myMemoryEmail: "",
   libreTranslateUrl: "https://libretranslate.com",
   libreTranslateApiKey: "",

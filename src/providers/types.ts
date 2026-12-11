@@ -30,14 +30,15 @@ export class RateLimitError extends ProviderError {
     readonly provider: string,
     readonly retryAt: number,
     readonly dailyLimit = false,
+    message?: string,
   ) {
     const seconds = Math.max(1, Math.ceil((retryAt - Date.now()) / 1000));
     const wait = seconds < 60 ? `${seconds} seconds`
       : seconds < 3600 ? `${Math.ceil(seconds / 60)} minutes`
       : `${Math.ceil(seconds / 3600)} hours`;
-    super(dailyLimit
+    super(message ?? (dailyLimit
       ? `${provider}'s daily translation limit is reached. Try again in ${wait}, or change provider in settings.`
-      : `${provider} is limiting requests (429). Try again in ${wait}, or change provider in settings.`, true);
+      : `${provider} is limiting requests (429). Try again in ${wait}, or change provider in settings.`), true);
     this.name = "RateLimitError";
   }
 }
